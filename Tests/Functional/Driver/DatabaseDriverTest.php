@@ -6,9 +6,12 @@ namespace Jbaron\FalDatabase\Tests\Functional\Driver;
 
 use Jbaron\FalDatabase\Driver\DatabaseDriver;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Http\NormalizedParams;
+use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\CMS\Core\Resource\Capabilities;
 use TYPO3\CMS\Core\Resource\Exception\FileOperationErrorException;
 use TYPO3\CMS\Core\Resource\Exception\FolderDoesNotExistException;
-use TYPO3\CMS\Core\Resource\ResourceStorageInterface;
 
 /**
  * Exercises the driver directly against the FAL DriverInterface contract.
@@ -32,18 +35,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Basics
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function rootLevelFolderIsCreatedOnFirstAccess(): void
     {
         self::assertSame('/', $this->subject->getRootLevelFolder());
         self::assertSame(['/'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function rootLevelFolderIsCreatedOnlyOnce(): void
     {
         $this->subject->getRootLevelFolder();
@@ -52,39 +51,31 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function defaultFolderIsUserUpload(): void
     {
         self::assertSame('/user_upload/', $this->subject->getDefaultFolder());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function driverIsBrowsablePublicAndWritable(): void
     {
-        self::assertTrue($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_BROWSABLE));
-        self::assertTrue($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_PUBLIC));
-        self::assertTrue($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_WRITABLE));
+        self::assertTrue($this->subject->hasCapability(Capabilities::CAPABILITY_BROWSABLE));
+        self::assertTrue($this->subject->hasCapability(Capabilities::CAPABILITY_PUBLIC));
+        self::assertTrue($this->subject->hasCapability(Capabilities::CAPABILITY_WRITABLE));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function mergeConfigurationCapabilitiesRemovesCapabilitiesTheStorageDoesNotAllow(): void
     {
-        $this->subject->mergeConfigurationCapabilities(ResourceStorageInterface::CAPABILITY_BROWSABLE);
+        $this->subject->mergeConfigurationCapabilities(new Capabilities(Capabilities::CAPABILITY_BROWSABLE));
 
-        self::assertTrue($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_BROWSABLE));
-        self::assertFalse($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_PUBLIC));
-        self::assertFalse($this->subject->hasCapability(ResourceStorageInterface::CAPABILITY_WRITABLE));
+        self::assertTrue($this->subject->hasCapability(Capabilities::CAPABILITY_BROWSABLE));
+        self::assertFalse($this->subject->hasCapability(Capabilities::CAPABILITY_PUBLIC));
+        self::assertFalse($this->subject->hasCapability(Capabilities::CAPABILITY_WRITABLE));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function filesAreReadableAndWritable(): void
     {
         $this->insertEntries(['/a.txt' => 'a']);
@@ -92,9 +83,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['r' => true, 'w' => true], $this->subject->getPermissions('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function publicUrlPointsToTheDeliveryEndpointWithTheCombinedIdentifier(): void
     {
         $url = $this->subject->getPublicUrl('/some folder/a b.txt');
@@ -105,9 +94,30 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
+    public function publicUrlStartsWithTheSiteUrlOfTheRequest(): void
+    {
+        $request = new ServerRequest('https://example.com/subfolder/index.php');
+        $GLOBALS['TYPO3_REQUEST'] = $request->withAttribute('normalizedParams', new NormalizedParams(
+            ['HTTP_HOST' => 'example.com', 'HTTPS' => 'on', 'SCRIPT_NAME' => '/subfolder/index.php'],
+            ['trustedHostsPattern' => '.*'],
+            '/var/www/subfolder/index.php',
+            '/var/www/subfolder'
+        ));
+
+        self::assertSame(
+            'https://example.com/subfolder/index.php?eID=fal_database_download&id=1%3A%2Fa.txt',
+            $this->subject->getPublicUrl('/a.txt')
+        );
+    }
+
+    #[Test]
+    public function fileNamesAreNotChanged(): void
+    {
+        self::assertSame('Bäckerei "a" 1.TXT', $this->subject->sanitizeFileName('Bäckerei "a" 1.TXT'));
+    }
+
+    #[Test]
     public function isWithinDetectsEntriesInsideAFolder(): void
     {
         self::assertTrue($this->subject->isWithin('/a/', '/a/b/c.txt'));
@@ -120,9 +130,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Existence checks
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function fileExistsIsTrueOnlyForExistingFiles(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'x']);
@@ -132,9 +140,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->fileExists('/a/'), 'A folder is not a file.');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function folderExistsIsTrueOnlyForExistingFolders(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'x']);
@@ -145,9 +151,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->folderExists('/a/x.txt'), 'A file is not a folder.');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function fileExistsInFolderAndFolderExistsInFolderCheckDirectChildren(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'x', '/a/sub/' => null]);
@@ -158,9 +162,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->folderExistsInFolder('other', '/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function existenceIsNotStaleAcrossDriverInstancesAfterDeletion(): void
     {
         $this->insertEntries(['/a.txt' => 'a']);
@@ -177,9 +179,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Folders
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFolderCreatesFolderInRootByDefault(): void
     {
         $identifier = $this->subject->createFolder('a');
@@ -189,9 +189,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->folderExists('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFolderCreatesFolderInGivenParent(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -200,9 +198,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->folderExists('/a/b/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFolderRecursivelyCreatesAllMissingParents(): void
     {
         $identifier = $this->subject->createFolder('a/b/c', '/', true);
@@ -211,18 +207,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/a/', '/a/b/', '/a/b/c/'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFolderThrowsForMissingParent(): void
     {
         $this->expectException(FolderDoesNotExistException::class);
         $this->subject->createFolder('b', '/missing/');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFolderInfoReturnsIdentifierNameAndStorage(): void
     {
         $this->insertEntries(['/a/' => null, '/a/b/' => null]);
@@ -233,9 +225,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function isFolderEmptyIsTrueForEmptyFolder(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -243,9 +233,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->isFolderEmpty('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function isFolderEmptyIsFalseForFolderWithContents(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'x']);
@@ -253,9 +241,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->isFolderEmpty('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFolderDeletesEmptyFolder(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -265,9 +251,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->folderExists('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFolderKeepsNonEmptyFolderWhenNotRecursive(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'x']);
@@ -276,9 +260,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/a/', '/a/x.txt'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFolderRecursivelyDeletesWholeSubtreeButNothingElse(): void
     {
         $this->insertEntries([
@@ -297,18 +279,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->fileExists('/ab/z.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFolderThrowsForMissingFolder(): void
     {
         $this->expectException(FolderDoesNotExistException::class);
         $this->subject->deleteFolder('/missing/');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function renameFolderRenamesWholeSubtreeAndReturnsIdentifierMap(): void
     {
         $this->insertEntries([
@@ -339,9 +317,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('y', $this->subject->getFileContents('/renamed/sub/y.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function moveFolderWithinStorageMovesSubtreeIntoTargetFolder(): void
     {
         $this->insertEntries([
@@ -357,9 +333,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/target/', '/target/moved/', '/target/moved/x.txt'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function moveFolderWithinStorageThrowsForMissingTarget(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -368,9 +342,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         $this->subject->moveFolderWithinStorage('/a/', '/missing/', 'moved');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function copyFolderWithinStorageCopiesSubtreeAndKeepsSource(): void
     {
         $this->insertEntries([
@@ -403,9 +375,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->folderExists('/target/copy/sub/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function copyFolderWithinStorageCopiesEmptyFolder(): void
     {
         $this->insertEntries(['/a/' => null, '/target/' => null]);
@@ -414,9 +384,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->folderExists('/target/copy/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function copyFolderWithinStorageThrowsIfTargetNameIsTaken(): void
     {
         $this->insertEntries(['/a/' => null, '/target/' => null, '/target/copy/' => null]);
@@ -429,9 +397,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Folder listings
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFilesInFolderReturnsOnlyDirectChildFiles(): void
     {
         $this->insertEntries([
@@ -445,9 +411,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSameIdentifiers(['/a/x.txt', '/a/y.txt'], $this->subject->getFilesInFolder('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFilesInFolderRecursivelyReturnsAllFilesBelow(): void
     {
         $this->insertEntries([
@@ -460,9 +424,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSameIdentifiers(['/a/x.txt', '/a/sub/z.txt'], $this->subject->getFilesInFolder('/a/', 0, 0, true));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFoldersInFolderReturnsOnlyDirectChildFolders(): void
     {
         $this->insertEntries([
@@ -482,9 +444,8 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
 
     /**
      * "_" and "%" are LIKE wildcards. "user_upload" is TYPO3's default folder name.
-     *
-     * @test
      */
+    #[Test]
     public function folderListingsDoNotIncludeEntriesOfSimilarlyNamedFolders(): void
     {
         $this->insertEntries([
@@ -502,9 +463,8 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
 
     /**
      * The driver reports a case-sensitive file system.
-     *
-     * @test
      */
+    #[Test]
     public function entriesDifferingOnlyInCaseAreDistinct(): void
     {
         self::assertTrue($this->subject->isCaseSensitiveFileSystem());
@@ -519,9 +479,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->fileExists('/B.TXT'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function folderListingsAndDeletesAreCaseSensitive(): void
     {
         $this->insertEntries([
@@ -538,9 +496,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/A/', '/A/upper.txt'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deletingFolderDoesNotDeleteEntriesOfSimilarlyNamedFolders(): void
     {
         $this->insertEntries([
@@ -555,9 +511,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/userXupload/', '/userXupload/other.txt'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFilesInFolderAppliesNameFilterCallbacks(): void
     {
         $this->insertEntries(['/a/' => null, '/a/keep.txt' => 'k', '/a/drop.log' => 'd']);
@@ -569,9 +523,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(1, $this->subject->countFilesInFolder('/a/', false, [$filter]));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function nameFilterCallbacksGetNameIdentifierAndParentIdentifier(): void
     {
         $this->insertEntries(['/root.txt' => 'r', '/a/' => null, '/a/x.txt' => 'x']);
@@ -587,9 +539,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/a/x.txt' => ['x.txt', '/a/'], '/root.txt' => ['root.txt', '/']], $calls);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFilesInFolderSortsAndPaginatesFiles(): void
     {
         $this->insertEntries([
@@ -608,9 +558,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function countFilesAndFoldersInFolder(): void
     {
         $this->insertEntries([
@@ -626,9 +574,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(1, $this->subject->countFoldersInFolder('/a/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFilesInFolderThrowsForMissingFolder(): void
     {
         $this->expectException(FolderDoesNotExistException::class);
@@ -639,9 +585,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Files
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function addFileStoresContentsAndRemovesOriginal(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -655,9 +599,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFileDoesNotExist($localFile);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function addFileKeepsOriginalIfRequested(): void
     {
         $localFile = $this->createLocalFile('contents');
@@ -668,9 +610,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('contents', $this->getEntryData('/added.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function addFileUsesLocalFileNameIfNoNameIsGiven(): void
     {
         $localFile = $this->createLocalFile('contents');
@@ -678,9 +618,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('/' . basename($localFile), $this->subject->addFile($localFile, '/'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function addFileThrowsIfFileAlreadyExists(): void
     {
         $this->insertEntries(['/existing.txt' => 'old']);
@@ -697,9 +635,8 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     /**
      * A failed operation must not leave a transaction open: everything the request
      * does afterwards would silently be part of it and never be committed.
-     *
-     * @test
      */
+    #[Test]
     public function addFileToMissingFolderThrowsAndLeavesNoTransactionOpen(): void
     {
         try {
@@ -711,9 +648,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->getEntryConnection()->isTransactionActive());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFileCreatesEmptyFile(): void
     {
         $this->insertEntries(['/a/' => null]);
@@ -723,9 +658,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->fileExists('/a/new.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function createFileInMissingFolderThrowsAndLeavesNoTransactionOpen(): void
     {
         try {
@@ -737,9 +670,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->getEntryConnection()->isTransactionActive());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFileContentsReturnsBinaryContentsUnchanged(): void
     {
         $this->insertEntries(['/a.bin' => self::binaryContents()]);
@@ -747,18 +678,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(self::binaryContents(), $this->subject->getFileContents('/a.bin'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFileContentsThrowsForMissingFile(): void
     {
         $this->expectException(FileOperationErrorException::class);
         $this->subject->getFileContents('/missing.txt');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function dumpFileContentsOutputsContents(): void
     {
         $this->insertEntries(['/a.txt' => 'dumped']);
@@ -767,9 +694,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         $this->subject->dumpFileContents('/a.txt');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function setFileContentsReplacesContentsAndReturnsNumberOfBytes(): void
     {
         $this->insertEntries(['/a.bin' => 'old']);
@@ -778,9 +703,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(self::binaryContents(), $this->getEntryData('/a.bin'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function setFileContentsWithUnchangedContentsReturnsNumberOfBytes(): void
     {
         $this->insertEntries(['/a.txt' => 'same']);
@@ -788,9 +711,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(4, $this->subject->setFileContents('/a.txt', 'same'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function replaceFileReplacesContentsWithLocalFile(): void
     {
         $this->insertEntries(['/a.bin' => 'old']);
@@ -799,9 +720,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(self::binaryContents(), $this->getEntryData('/a.bin'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function replaceFileWithUnreadableLocalFileThrowsAndKeepsContents(): void
     {
         $this->insertEntries(['/a.txt' => 'old']);
@@ -815,18 +734,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('old', $this->getEntryData('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function replaceFileThrowsForMissingFile(): void
     {
         $this->expectException(FileOperationErrorException::class);
         $this->subject->replaceFile('/missing.txt', $this->createLocalFile('new'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFileDeletesFile(): void
     {
         $this->insertEntries(['/a.txt' => 'a', '/b.txt' => 'b']);
@@ -836,18 +751,14 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->fileExists('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deleteFileThrowsForMissingFile(): void
     {
         $this->expectException(FileOperationErrorException::class);
         $this->subject->deleteFile('/missing.txt');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function renameFileRenamesFileInPlace(): void
     {
         $this->insertEntries(['/a/' => null, '/a/old.txt' => 'contents']);
@@ -858,9 +769,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertFalse($this->subject->fileExists('/a/old.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function renameFileThrowsIfTargetNameIsTaken(): void
     {
         $this->insertEntries(['/old.txt' => 'old', '/new.txt' => 'new']);
@@ -869,9 +778,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         $this->subject->renameFile('/old.txt', 'new.txt');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function moveFileWithinStorageMovesFileAndReturnsNewIdentifier(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'contents', '/b/' => null]);
@@ -881,9 +788,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('contents', $this->subject->getFileContents('/b/moved.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function moveFileWithinStorageThrowsForMissingTargetFolderAndKeepsFile(): void
     {
         $this->insertEntries(['/a.txt' => 'a']);
@@ -897,9 +802,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/', '/a.txt'], $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function copyFileWithinStorageCopiesContentsAndKeepsSource(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.bin' => self::binaryContents(), '/b/' => null]);
@@ -910,9 +813,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertTrue($this->subject->fileExists('/b/copy.bin'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function copyFileWithinStorageThrowsIfTargetNameIsTaken(): void
     {
         $this->insertEntries(['/a/' => null, '/a/x.txt' => 'source', '/b/' => null, '/b/x.txt' => 'existing']);
@@ -926,9 +827,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('existing', $this->getEntryData('/b/x.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function hashHashesFileContents(): void
     {
         $this->insertEntries(['/a.bin' => self::binaryContents()]);
@@ -937,9 +836,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(md5(self::binaryContents()), $this->subject->hash('/a.bin', 'md5'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function hashThrowsForUnsupportedAlgorithm(): void
     {
         $this->insertEntries(['/a.txt' => 'a']);
@@ -948,9 +845,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         $this->subject->hash('/a.txt', 'no-such-algorithm');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFileForLocalProcessingWritesContentsToTemporaryFileWithSameExtension(): void
     {
         $this->insertEntries(['/a/image.png' => self::pngContents()]);
@@ -961,9 +856,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(self::pngContents(), file_get_contents($localPath));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFileInfoByIdentifierReturnsAllInformation(): void
     {
         $this->insertEntries(['/a/' => null, '/a/image.png' => self::pngContents()]);
@@ -981,9 +874,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(self::DATABASE_STORAGE_UID, $info['storage']);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function getFileInfoByIdentifierReturnsOnlyRequestedProperties(): void
     {
         $this->insertEntries(['/a.txt' => 'abc']);
@@ -998,9 +889,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
     // Several database storages
     // ---------------------------------------------------------------------
 
-    /**
-     * @test
-     */
+    #[Test]
     public function twoDatabaseStoragesCanBothHaveARootFolder(): void
     {
         $this->createDatabaseStorage(self::SECOND_DATABASE_STORAGE_UID);
@@ -1009,9 +898,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame(['/'], $this->getEntryIdentifiers(self::SECOND_DATABASE_STORAGE_UID));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function operationsOnOneDatabaseStorageDoNotTouchSameIdentifierInAnother(): void
     {
         $this->createDatabaseStorage(self::SECOND_DATABASE_STORAGE_UID);
@@ -1037,9 +924,7 @@ class DatabaseDriverTest extends AbstractFunctionalTestCase
         self::assertSame('x2', $other->getFileContents('/folder/x.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function entriesOfOneDatabaseStorageAreInvisibleToAnother(): void
     {
         $this->createDatabaseStorage(self::SECOND_DATABASE_STORAGE_UID);

@@ -6,6 +6,11 @@ namespace Jbaron\FalDatabase\Tests\Functional\Resource;
 
 use Jbaron\FalDatabase\Driver\DatabaseDriver;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Backend\Form\FormDataCompiler;
+use TYPO3\CMS\Backend\Form\FormDataGroup\TcaDatabaseRecord;
+use TYPO3\CMS\Core\Http\ServerRequest;
+use TYPO3\CMS\Core\Localization\LanguageServiceFactory;
 use TYPO3\CMS\Core\Resource\File;
 use TYPO3\CMS\Core\Resource\ResourceStorage;
 
@@ -23,9 +28,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         $this->storage = $this->getStorage(self::DATABASE_STORAGE_UID);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function storageUsesTheDatabaseDriver(): void
     {
         self::assertSame(DatabaseDriver::DRIVER_KEY, $this->storage->getDriverType());
@@ -35,8 +38,33 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @test
+     * The driver's (empty) FlexForm must be usable for the backend form of the storage.
      */
+    #[Test]
+    public function storageRecordCanBeEditedInTheBackend(): void
+    {
+        $this->importCSVDataSet(__DIR__ . '/../Fixtures/BackendUser.csv');
+        $GLOBALS['LANG'] = $this->get(LanguageServiceFactory::class)
+            ->createFromUserPreferences($this->setUpBackendUser(1));
+
+        $result = $this->get(FormDataCompiler::class)->compile(
+            [
+                'request' => new ServerRequest('https://example.com/'),
+                'tableName' => 'sys_file_storage',
+                'vanillaUid' => self::DATABASE_STORAGE_UID,
+                'command' => 'edit',
+            ],
+            $this->get(TcaDatabaseRecord::class)
+        );
+
+        self::assertSame([DatabaseDriver::DRIVER_KEY], $result['databaseRow']['driver']);
+        self::assertArrayHasKey(
+            'sDEF',
+            $result['processedTca']['columns']['configuration']['config']['ds']['sheets'] ?? []
+        );
+    }
+
+    #[Test]
     public function addedFileIsIndexedWithCorrectMetadata(): void
     {
         $file = $this->storage->addFile(
@@ -60,14 +88,12 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         self::assertSame(0, (int)$row['missing']);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function contentsAndPublicUrlOfAddedFileCanBeRetrieved(): void
     {
-        // TYPO3 12 only accepts allow-listed extensions, which "bin" isn't, and rejects files
+        // TYPO3 only accepts allow-listed extensions, which "bin" isn't, and rejects files
         // whose detected MIME type doesn't match the extension: finfo takes these bytes for an
-        // image. TYPO3 11 has neither check.
+        // image.
         $GLOBALS['TYPO3_CONF_VARS']['SYS']['features']['security.system.enforceAllowedFileExtensions'] = false;
         $GLOBALS['TYPO3_CONF_VARS']['SYS']['features']['security.system.enforceFileExtensionMimeTypeConsistency'] = false;
 
@@ -88,9 +114,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function foldersAndFilesCanBeListed(): void
     {
         $root = $this->storage->getRootLevelFolder();
@@ -105,9 +129,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         self::assertContains('folder', self::getNames($root->getSubfolders()));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function renamingFileUpdatesTheIndex(): void
     {
         $file = $this->storage->addFile($this->createLocalFile('Text file x'), $this->storage->getRootLevelFolder(), 'old.txt');
@@ -121,9 +143,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         self::assertSame('Text file x', $this->storage->getFile('/new.txt')->getContents());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function movingFileIntoFolderUpdatesTheIndex(): void
     {
         $root = $this->storage->getRootLevelFolder();
@@ -140,9 +160,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         self::assertNotContains('/x.txt', $this->getEntryIdentifiers());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deletingFileRemovesItsEntry(): void
     {
         $file = $this->storage->addFile($this->createLocalFile('Text file x'), $this->storage->getRootLevelFolder(), 'x.txt');
@@ -153,9 +171,7 @@ class DatabaseStorageTest extends AbstractFunctionalTestCase
         self::assertFalse($this->storage->hasFile('/x.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deletingFolderRecursivelyRemovesAllEntries(): void
     {
         $folder = $this->storage->getRootLevelFolder()->createFolder('folder');

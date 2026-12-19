@@ -6,8 +6,9 @@ namespace Jbaron\FalDatabase\Tests\Functional\Service;
 
 use Jbaron\FalDatabase\Service\MigrationService;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\Test;
+use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Core\Environment;
-use TYPO3\CMS\Core\Resource\ResourceFactory;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
 class MigrationServiceTest extends AbstractFunctionalTestCase
@@ -24,9 +25,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         $this->getStorage(self::DATABASE_STORAGE_UID)->getRootLevelFolder();
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function migratesWholeStorageAndKeepsSysFileUids(): void
     {
         $textUid = $this->createIndexedSourceFile('a.txt', 'text');
@@ -49,9 +48,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         self::assertDirectoryDoesNotExist($this->sourcePath . 'sub');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function migratedFilesCanBeReadThroughTheTargetStorage(): void
     {
         $uid = $this->createIndexedSourceFile('sub/b.bin', self::binaryContents());
@@ -64,9 +61,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         self::assertSame(self::binaryContents(), $file->getContents());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function migratesOnlyTheGivenSourceFolderIntoTheGivenTargetFolder(): void
     {
         $this->createIndexedSourceFile('stays.txt', 'stays');
@@ -86,9 +81,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         self::assertFileExists($this->sourcePath . 'stays.txt');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function migratedFileIsFoundEvenIfItsAbsenceWasCachedBefore(): void
     {
         $this->createIndexedSourceFile('a.txt', 'text');
@@ -99,9 +92,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         self::assertTrue($this->createDriver()->fileExists('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function reportsMissingStorages(): void
     {
         self::assertSame(
@@ -110,9 +101,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function rollsBackEverythingAndKeepsSourceFilesIfAFileCannotBeMigrated(): void
     {
         $goodUid = $this->createIndexedSourceFile('good.txt', 'good');
@@ -142,10 +131,7 @@ class MigrationServiceTest extends AbstractFunctionalTestCase
      */
     private function simulateNewRequest(): void
     {
-        $resourceFactory = GeneralUtility::makeInstance(ResourceFactory::class);
-        $property = new \ReflectionProperty($resourceFactory, 'fileInstances');
-        $property->setAccessible(true);
-        $property->setValue($resourceFactory, []);
+        GeneralUtility::makeInstance(CacheManager::class)->getCache('runtime')->flush();
     }
 
     private function getSubject(): MigrationService

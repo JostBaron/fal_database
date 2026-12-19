@@ -6,15 +6,14 @@ namespace Jbaron\FalDatabase\Tests\Functional\Command;
 
 use Jbaron\FalDatabase\Command\MigrateToDatabaseStorageCommand;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Console\Tester\CommandTester;
 use TYPO3\CMS\Core\Core\Environment;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
 class MigrateToDatabaseStorageCommandTest extends AbstractFunctionalTestCase
 {
-    /**
-     * @test
-     */
+    #[Test]
     public function commandIsRegisteredUnderItsName(): void
     {
         $command = GeneralUtility::makeInstance(MigrateToDatabaseStorageCommand::class);
@@ -22,9 +21,7 @@ class MigrateToDatabaseStorageCommandTest extends AbstractFunctionalTestCase
         self::assertSame('faldatabase:migrate-to-database-storage', $command->getName());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function migratesFilesAndExitsWithZero(): void
     {
         $sourcePath = Environment::getPublicPath() . '/migration-source/';
@@ -43,9 +40,7 @@ class MigrateToDatabaseStorageCommandTest extends AbstractFunctionalTestCase
         self::assertSame('contents', $this->getEntryData('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function printsErrorsAndExitsWithOneForMissingStorages(): void
     {
         $tester = new CommandTester(GeneralUtility::makeInstance(MigrateToDatabaseStorageCommand::class));

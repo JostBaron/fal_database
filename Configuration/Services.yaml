@@ -17,8 +17,8 @@ services:
   Jbaron\FalDatabase\Service\MigrationService:
     class: 'Jbaron\FalDatabase\Service\MigrationService'
 
-  # A service so that TYPO3 12 finds the #[UpgradeWizard] attribute. Private, so the
-  # container drops it when EXT:install isn't installed.
+  # A service so that TYPO3 finds the #[UpgradeWizard] attribute. Private, so the
+  # container drops it on TYPO3 13 when EXT:install, which has the attribute, isn't installed.
   Jbaron\FalDatabase\Upgrades\EntryTableUpgradeWizard:
     class: 'Jbaron\FalDatabase\Upgrades\EntryTableUpgradeWizard'
     public: false

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Jbaron\FalDatabase\Tests\Functional\Upgrades;
 
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
 use Jbaron\FalDatabase\Upgrades\EntryTableUpgradeWizard;
+use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\Database\Schema\SchemaMigrator;
 use TYPO3\CMS\Core\Database\Schema\SqlReader;
 use TYPO3\CMS\Core\Information\Typo3Version;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
-use TYPO3\CMS\Install\Updates\UpgradeWizardRegistry;
 
 /**
  * Installations created before the schema change have the old entry table: entry_id
@@ -19,36 +20,31 @@ use TYPO3\CMS\Install\Updates\UpgradeWizardRegistry;
  */
 class EntryTableUpgradeWizardTest extends AbstractFunctionalTestCase
 {
-    /**
-     * @test
-     */
+    protected array $coreExtensionsToLoad = [
+        'install',
+    ];
+
+    #[Test]
     public function upgradeIsRegistered(): void
     {
-        if ((new Typo3Version())->getMajorVersion() < 12) {
-            self::assertSame(
-                EntryTableUpgradeWizard::class,
-                $GLOBALS['TYPO3_CONF_VARS']['SC_OPTIONS']['ext/install']['update']['falDatabaseEntryTable'] ?? null
-            );
-            return;
-        }
+        // TYPO3 14 moved the registry to EXT:core.
+        $registryClass = (new Typo3Version())->getMajorVersion() < 14
+            ? \TYPO3\CMS\Install\Updates\UpgradeWizardRegistry::class
+            : \TYPO3\CMS\Core\Upgrades\UpgradeWizardRegistry::class;
 
         self::assertInstanceOf(
             EntryTableUpgradeWizard::class,
-            $this->get(UpgradeWizardRegistry::class)->getUpgradeWizard('falDatabaseEntryTable')
+            $this->get($registryClass)->getUpgradeWizard('falDatabaseEntryTable')
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function freshInstallationNeedsNoUpgrade(): void
     {
         self::assertFalse((new EntryTableUpgradeWizard())->updateNecessary());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function upgradesOldTableKeepingItsRows(): void
     {
         $this->createOldTable();
@@ -63,9 +59,7 @@ class EntryTableUpgradeWizardTest extends AbstractFunctionalTestCase
         self::assertSame(self::binaryContents(), $this->getEntryData('/a.txt'));
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function upgradedTableAllowsSeveralStoragesAndIsCaseSensitive(): void
     {
         $this->createOldTable();
@@ -80,9 +74,8 @@ class EntryTableUpgradeWizardTest extends AbstractFunctionalTestCase
 
     /**
      * Running the database analyzer afterwards must not fail or keep suggesting changes.
-     *
-     * @test
      */
+    #[Test]
     public function databaseAnalyzerCompletesTheUpgradedTable(): void
     {
         $this->createOldTable();
@@ -98,7 +91,7 @@ class EntryTableUpgradeWizardTest extends AbstractFunctionalTestCase
     {
         $connection = $this->getEntryConnection();
         $connection->executeStatement('DROP TABLE ' . self::ENTRY_TABLE);
-        if ('mysql' === $connection->getDatabasePlatform()->getName()) {
+        if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
             $connection->executeStatement(
                 'CREATE TABLE ' . self::ENTRY_TABLE . ' (entry_id VARCHAR(255) NOT NULL, storage int(11) NOT NULL,'
                 . ' data longblob, PRIMARY KEY (entry_id), UNIQUE KEY uniqueEntriesInFolder(storage, entry_id(240)))'

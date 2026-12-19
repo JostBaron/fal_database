@@ -6,13 +6,14 @@ namespace Jbaron\FalDatabase\Tests\Functional\Middleware;
 
 use Jbaron\FalDatabase\Middleware\FileDeliveryMiddleware;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use TYPO3\CMS\Core\Core\Environment;
 use TYPO3\CMS\Core\Http\Response;
 use TYPO3\CMS\Core\Http\ServerRequest;
-use TYPO3\CMS\Core\Information\Typo3Version;
 use TYPO3\CMS\Core\Resource\StorageRepository;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
@@ -34,9 +35,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function middlewareIsRegisteredInFrontendStackBeforeEidHandling(): void
     {
         $identifiers = array_keys(GeneralUtility::getContainer()->get('frontend.middlewares')->getArrayCopy());
@@ -54,9 +53,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         self::assertLessThan($normalizedParamsPosition, $ownPosition, 'Must run after normalized params are set.');
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function deliversFileFromDatabaseStorage(): void
     {
         $response = $this->process('GET', ['eID' => 'fal_database_download', 'id' => '1:/image.png']);
@@ -70,9 +67,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         self::assertSame(self::pngContents(), (string)$response->getBody());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function urlFromPublicUrlIsDelivered(): void
     {
         $publicUrl = (string)$this->getStorage(self::DATABASE_STORAGE_UID)->getFile('/image.png')->getPublicUrl();
@@ -87,7 +82,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
     /**
      * @return array<string, array{0: string, 1: array<string, string>}>
      */
-    public function notResponsibleRequestsDataProvider(): array
+    public static function notResponsibleRequestsDataProvider(): array
     {
         return [
             'no eID' => ['GET', ['id' => '1:/image.png']],
@@ -98,27 +93,22 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @test
-     * @dataProvider notResponsibleRequestsDataProvider
-     *
      * @param array<string, string> $queryParameters
      */
+    #[Test]
+    #[DataProvider('notResponsibleRequestsDataProvider')]
     public function passesOtherRequestsOn(string $method, array $queryParameters): void
     {
         self::assertSame(self::PASSED_THROUGH_STATUS, $this->process($method, $queryParameters)->getStatusCode());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function returns404ForEmptyId(): void
     {
         self::assertSame(404, $this->process('GET', ['eID' => 'fal_database_download', 'id' => ''])->getStatusCode());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function returns404ForMissingFile(): void
     {
         $response = $this->process('GET', ['eID' => 'fal_database_download', 'id' => '1:/missing.png']);
@@ -126,9 +116,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         self::assertSame(404, $response->getStatusCode());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function returns404ForMissingStorage(): void
     {
         $response = $this->process('GET', ['eID' => 'fal_database_download', 'id' => '999:/image.png']);
@@ -139,9 +127,8 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
     /**
      * Files of other storages have their own delivery and access rules (e.g. a
      * non-public local storage); this endpoint must not bypass them.
-     *
-     * @test
      */
+    #[Test]
     public function doesNotDeliverFilesFromStoragesWithOtherDrivers(): void
     {
         $path = Environment::getPublicPath() . '/local-storage/';
@@ -157,9 +144,8 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
     /**
      * TYPO3 never hands out the public URL of a non-public storage; the endpoint must
      * not make its files public anyway.
-     *
-     * @test
      */
+    #[Test]
     public function doesNotDeliverFilesFromNonPublicDatabaseStorages(): void
     {
         $this->getConnectionPool()->getConnectionForTable('sys_file_storage')
@@ -176,14 +162,11 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
      * Storage 0 is TYPO3's fallback storage, which maps the whole public directory.
      * TYPO3 itself refuses access to PHP files there; the endpoint must turn that into
      * a 404 instead of an unhandled exception.
-     *
-     * @test
      */
+    #[Test]
     public function doesNotDeliverArbitraryFilesThroughTheFallbackStorage(): void
     {
-        $configurationFile = (new Typo3Version())->getMajorVersion() < 12
-            ? 'typo3conf/LocalConfiguration.php'
-            : 'typo3conf/system/settings.php';
+        $configurationFile = 'typo3conf/system/settings.php';
         self::assertFileExists(Environment::getPublicPath() . '/' . $configurationFile);
 
         $response = $this->process('GET', ['eID' => 'fal_database_download', 'id' => '0:/' . $configurationFile]);
@@ -193,9 +176,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         self::assertStringNotContainsString("'DB'", (string)$response->getBody());
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function contentDispositionFilenameIsEscaped(): void
     {
         $storage = $this->getStorage(self::DATABASE_STORAGE_UID);
@@ -211,9 +192,7 @@ class FileDeliveryMiddlewareTest extends AbstractFunctionalTestCase
         );
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function contentDispositionContainsExactUtf8Filename(): void
     {
         $storage = $this->getStorage(self::DATABASE_STORAGE_UID);

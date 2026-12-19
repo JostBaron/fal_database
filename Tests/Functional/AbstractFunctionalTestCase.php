@@ -37,10 +37,29 @@ abstract class AbstractFunctionalTestCase extends FunctionalTestCase
         'typo3conf/ext/fal_database',
     ];
 
+    private bool $recordingDeprecations = false;
+
+    /**
+     * @var array<int, string>
+     */
+    private array $deprecationsCausedByExtension = [];
+
     protected function setUp(): void
     {
+        $this->startRecordingDeprecations();
         parent::setUp();
         $this->createDatabaseStorage(self::DATABASE_STORAGE_UID);
+    }
+
+    protected function assertPostConditions(): void
+    {
+        parent::assertPostConditions();
+
+        self::assertSame(
+            [],
+            $this->deprecationsCausedByExtension,
+            'The extension calls deprecated TYPO3 APIs.'
+        );
     }
 
     /**
@@ -53,6 +72,10 @@ abstract class AbstractFunctionalTestCase extends FunctionalTestCase
         $connection = $this->getEntryConnection();
         while ($connection->isTransactionActive()) {
             $connection->rollBack();
+        }
+        if ($this->recordingDeprecations) {
+            restore_error_handler();
+            $this->recordingDeprecations = false;
         }
         parent::tearDown();
     }
@@ -194,6 +217,53 @@ abstract class AbstractFunctionalTestCase extends FunctionalTestCase
         sort($expected, SORT_STRING);
         sort($actual, SORT_STRING);
         self::assertSame($expected, $actual, $message);
+    }
+
+    /**
+     * Records deprecations raised while this extension's code is on the call
+     * stack, wherever they are raised. PHPUnit alone isn't enough: where TYPO3 lowers
+     * error_reporting below E_USER_DEPRECATED, it takes them as suppressed.
+     */
+    private function startRecordingDeprecations(): void
+    {
+        $classesDirectory = dirname(__DIR__, 2) . '/Classes/';
+        $previousHandler = null;
+        $previousHandler = set_error_handler(
+            function (int $number, string $message, string $file = '', int $line = 0) use (&$previousHandler, $classesDirectory): bool {
+                // The @ operator sets exactly this mask.
+                $suppressed = error_reporting()
+                    === (\E_ERROR | \E_CORE_ERROR | \E_COMPILE_ERROR | \E_USER_ERROR | \E_RECOVERABLE_ERROR | \E_PARSE);
+                if (($number === \E_USER_DEPRECATED || $number === \E_DEPRECATED) && !$suppressed) {
+                    $this->recordDeprecationIfCausedByExtension($message, $file, $line, $classesDirectory);
+                }
+
+                return \is_callable($previousHandler) && $previousHandler($number, $message, $file, $line);
+            }
+        );
+        $this->recordingDeprecations = true;
+        $this->deprecationsCausedByExtension = [];
+    }
+
+    private function recordDeprecationIfCausedByExtension(
+        string $message,
+        string $file,
+        int $line,
+        string $classesDirectory
+    ): void {
+        foreach (debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (str_starts_with($frame['file'] ?? '', $classesDirectory)) {
+                $this->deprecationsCausedByExtension[] = sprintf(
+                    '%s (raised in %s:%d, called from %s:%d)',
+                    $message,
+                    $file,
+                    $line,
+                    $frame['file'],
+                    $frame['line'] ?? 0
+                );
+
+                return;
+            }
+        }
     }
 
     private function insertStorageRecord(int $uid, string $name, string $driver, string $configuration): void

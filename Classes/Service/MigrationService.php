@@ -20,7 +20,6 @@ use TYPO3\CMS\Core\Resource\Exception\InsufficientFolderWritePermissionsExceptio
 use TYPO3\CMS\Core\Resource\Folder;
 use TYPO3\CMS\Core\Resource\ResourceStorage;
 use TYPO3\CMS\Core\Resource\StorageRepository;
-use TYPO3\CMS\Core\Service\FlexFormService;
 use TYPO3\CMS\Core\SingletonInterface;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
@@ -343,32 +342,8 @@ class MigrationService implements SingletonInterface
 
     private function getSourceStorageDriverInstance(ResourceStorage $sourceStorage): DriverInterface
     {
-        $storageRow = $this->databaseConnection->select(
-            [
-                'driver',
-                'configuration',
-            ],
-            'sys_file_storage',
-            [
-                'uid' => $sourceStorage->getUid(),
-            ]
-        )->fetchAssociative();
-
-        if (false === $storageRow) {
-            throw new \RuntimeException(
-                \sprintf(
-                    'Could not retrieve source storage data for storage %d from database.',
-                    $sourceStorage->getUid()
-                ),
-                1579621183
-            );
-        }
-
-        $sourceDriverKey = $storageRow['driver'];
-        $sourceDriverConfiguration = $storageRow['configuration']
-            ? GeneralUtility::makeInstance(FlexFormService::class)
-                ->convertFlexFormContentToArray($storageRow['configuration'])
-            : [];
+        $sourceDriverKey = $sourceStorage->getDriverType();
+        $sourceDriverConfiguration = $sourceStorage->getConfiguration();
 
         switch ($sourceDriverKey) {
             case 'Local':

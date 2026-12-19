@@ -10,6 +10,7 @@ use Doctrine\DBAL\Query\Expression\CompositeExpression;
 use Doctrine\DBAL\Result;
 use Doctrine\DBAL\Types\Types;
 use InvalidArgumentException;
+use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Cache\Exception\NoSuchCacheException;
@@ -17,12 +18,13 @@ use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Database\Query\QueryBuilder;
+use TYPO3\CMS\Core\Http\NormalizedParams;
 use TYPO3\CMS\Core\Log\LogManager;
+use TYPO3\CMS\Core\Resource\Capabilities;
 use TYPO3\CMS\Core\Resource\Driver\AbstractHierarchicalFilesystemDriver;
 use TYPO3\CMS\Core\Resource\Exception\FileOperationErrorException;
 use TYPO3\CMS\Core\Resource\Exception\FolderDoesNotExistException;
 use TYPO3\CMS\Core\Resource\Exception\ResourceDoesNotExistException;
-use TYPO3\CMS\Core\Resource\ResourceStorageInterface;
 use TYPO3\CMS\Core\Type\File\FileInfo;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\PathUtility;
@@ -41,6 +43,7 @@ use function hash_algos;
 use function in_array;
 use function is_readable;
 use function is_resource;
+use function is_string;
 use function is_writable;
 use function ltrim;
 use function pathinfo;
@@ -122,9 +125,11 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
     {
         parent::__construct($configuration);
 
-        $this->capabilities = ResourceStorageInterface::CAPABILITY_BROWSABLE
-            | ResourceStorageInterface::CAPABILITY_PUBLIC
-            | ResourceStorageInterface::CAPABILITY_WRITABLE;
+        $this->capabilities = new Capabilities(
+            Capabilities::CAPABILITY_BROWSABLE
+            | Capabilities::CAPABILITY_PUBLIC
+            | Capabilities::CAPABILITY_WRITABLE
+        );
     }
 
     public function __destruct()
@@ -152,19 +157,19 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return true;
     }
 
-    public function processConfiguration()
+    public function processConfiguration(): void
     {
         // Nothing to do.
     }
 
-    public function initialize()
+    public function initialize(): void
     {
         $this->logger = GeneralUtility::makeInstance(LogManager::class)->getLogger(__CLASS__);
     }
 
-    public function mergeConfigurationCapabilities($capabilities): int
+    public function mergeConfigurationCapabilities(Capabilities $capabilities): Capabilities
     {
-        $this->capabilities &= $capabilities;
+        $this->capabilities->and($capabilities);
         return $this->capabilities;
     }
 
@@ -185,14 +190,41 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return self::DEFAULT_FOLDER_ID;
     }
 
-    public function getPublicUrl($identifier): string
+    public function getPublicUrl(string $identifier): ?string
     {
         return sprintf(
             '%1$sindex.php?eID=fal_database_download&id=%2$s%%3A%3$s',
-            GeneralUtility::getIndpEnv('TYPO3_SITE_URL'),
+            $this->getSiteUrl(),
             rawurlencode((string)$this->storageUid),
             rawurlencode($identifier)
         );
+    }
+
+    /**
+     * Drivers are not told the request. Without one (e.g. on the command line), the URL
+     * is derived from the server variables.
+     */
+    private function getSiteUrl(): string
+    {
+        $request = $GLOBALS['TYPO3_REQUEST'] ?? null;
+        $normalizedParams = $request instanceof ServerRequestInterface
+            ? $request->getAttribute('normalizedParams')
+            : null;
+        if (!$normalizedParams instanceof NormalizedParams) {
+            $normalizedParams = NormalizedParams::createFromServerParams($_SERVER);
+        }
+        return $normalizedParams->getSiteUrl();
+    }
+
+    /**
+     * Names are stored as they are, the database has no restrictions on them.
+     *
+     * TYPO3 14 dropped the second parameter, which core never passed. It is only here
+     * because the interface of TYPO3 13 has it.
+     */
+    public function sanitizeFileName(string $fileName, string $charset = ''): string
+    {
+        return $fileName;
     }
 
     /**
@@ -203,7 +235,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function createFolder($newFolderName, $parentFolderIdentifier = '', $recursive = false): string
+    public function createFolder(string $newFolderName, string $parentFolderIdentifier = '', bool $recursive = false): string
     {
         if ('' === $parentFolderIdentifier) {
             $parentFolderIdentifier = $this->getRootLevelFolder();
@@ -278,7 +310,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function renameFolder($folderIdentifier, $newName): array
+    public function renameFolder(string $folderIdentifier, string $newName): array
     {
         $targetFolderIdentifier = rtrim(dirname($folderIdentifier), '/') . '/';
         return $this->moveFolderWithinStorage($folderIdentifier, $targetFolderIdentifier, $newName);
@@ -291,7 +323,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException|Exception
      * @throws NoSuchCacheException
      */
-    public function deleteFolder($folderIdentifier, $deleteRecursively = false): bool
+    public function deleteFolder(string $folderIdentifier, bool $deleteRecursively = false): bool
     {
         if (!$this->folderExists($folderIdentifier)) {
             throw new FolderDoesNotExistException(
@@ -337,7 +369,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @return bool
      * @throws NoSuchCacheException
      */
-    public function fileExists($fileIdentifier): bool
+    public function fileExists(string $fileIdentifier): bool
     {
         if (!$this->isFileIdentifier($fileIdentifier)) {
             return false;
@@ -351,7 +383,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @return bool
      * @throws NoSuchCacheException
      */
-    public function folderExists($folderIdentifier): bool
+    public function folderExists(string $folderIdentifier): bool
     {
         if (!$this->isFolderIdentifier($folderIdentifier)) {
             $folderIdentifier .= '/';
@@ -359,7 +391,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return $this->doesItemWithIdentifierExist($folderIdentifier);
     }
 
-    public function isFolderEmpty($folderIdentifier): bool
+    public function isFolderEmpty(string $folderIdentifier): bool
     {
         return [] === $this->getSubEntryIdentifiers($folderIdentifier, false);
     }
@@ -372,7 +404,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function addFile($localFilePath, $targetFolderIdentifier, $newFileName = '', $removeOriginal = true): string
+    public function addFile(string $localFilePath, string $targetFolderIdentifier, string $newFileName = '', bool $removeOriginal = true): string
     {
         if ('' === $newFileName) {
             $newFileName = basename($localFilePath);
@@ -444,7 +476,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function createFile($fileName, $parentFolderIdentifier): string
+    public function createFile(string $fileName, string $parentFolderIdentifier): string
     {
         if (!$this->folderExists($parentFolderIdentifier)) {
             throw new FileOperationErrorException(
@@ -494,7 +526,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function copyFileWithinStorage($fileIdentifier, $targetFolderIdentifier, $fileName): string
+    public function copyFileWithinStorage(string $fileIdentifier, string $targetFolderIdentifier, string $fileName): string
     {
         if (!$this->folderExists($targetFolderIdentifier)) {
             throw new FolderDoesNotExistException(
@@ -550,7 +582,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function renameFile($fileIdentifier, $newName): string
+    public function renameFile(string $fileIdentifier, string $newName): string
     {
         $newFileIdentifier = rtrim(dirname($fileIdentifier), '/') . '/' . $this->sanitizeFileName($newName);
 
@@ -615,7 +647,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function replaceFile($fileIdentifier, $localFilePath): bool
+    public function replaceFile(string $fileIdentifier, string $localFilePath): bool
     {
         if (!$this->fileExists($fileIdentifier)) {
             throw new FileOperationErrorException(
@@ -653,7 +685,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function deleteFile($fileIdentifier): bool
+    public function deleteFile(string $fileIdentifier): bool
     {
         if (!$this->fileExists($fileIdentifier)) {
             throw new FileOperationErrorException(
@@ -686,7 +718,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws FileOperationErrorException
      * @throws NoSuchCacheException
      */
-    public function hash($fileIdentifier, $hashAlgorithm): string
+    public function hash(string $fileIdentifier, string $hashAlgorithm): string
     {
         if (!in_array($hashAlgorithm, hash_algos(), true)) {
             throw new FileOperationErrorException(
@@ -709,7 +741,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws ConnectionException
      * @throws NoSuchCacheException
      */
-    public function moveFileWithinStorage($fileIdentifier, $targetFolderIdentifier, $newFileName): string
+    public function moveFileWithinStorage(string $fileIdentifier, string $targetFolderIdentifier, string $newFileName): string
     {
         if (!$this->folderExists($targetFolderIdentifier)) {
             throw new FolderDoesNotExistException(
@@ -722,7 +754,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
             );
         }
 
-        $newFileIdentifier = rtrim($targetFolderIdentifier, '/') . '/' . $this->sanitizeFileName($newFileName, 'UTF-8');
+        $newFileIdentifier = rtrim($targetFolderIdentifier, '/') . '/' . $this->sanitizeFileName($newFileName);
 
         return $this->moveFile($fileIdentifier, $newFileIdentifier);
     }
@@ -736,7 +768,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function moveFolderWithinStorage($sourceFolderIdentifier, $targetFolderIdentifier, $newFolderName): array
+    public function moveFolderWithinStorage(string $sourceFolderIdentifier, string $targetFolderIdentifier, string $newFolderName): array
     {
         if (!$this->folderExists($sourceFolderIdentifier)) {
             throw new FolderDoesNotExistException(
@@ -804,7 +836,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function copyFolderWithinStorage($sourceFolderIdentifier, $targetFolderIdentifier, $newFolderName): bool
+    public function copyFolderWithinStorage(string $sourceFolderIdentifier, string $targetFolderIdentifier, string $newFolderName): bool
     {
         if (!$this->folderExists($sourceFolderIdentifier)) {
             throw new FolderDoesNotExistException(
@@ -890,7 +922,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      *
      * Only for the writes: validate input before, so that expected failures (folder
      * missing, name taken, ...) don't roll back. Within a transaction of the caller,
-     * a rollback marks the caller's whole transaction as rollback-only.
+     * this is a savepoint, so a rollback leaves the caller's own writes alone.
      *
      * @template T
      * @param callable(): T $writes
@@ -916,7 +948,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws FileOperationErrorException
      * @throws NoSuchCacheException
      */
-    public function getFileContents($fileIdentifier)
+    public function getFileContents(string $fileIdentifier): string
     {
         if (!$this->fileExists($fileIdentifier)) {
             throw new FileOperationErrorException(
@@ -943,7 +975,14 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         $statement->free();
 
         if (is_resource($result)) {
-            return stream_get_contents($result);
+            $result = stream_get_contents($result);
+        }
+        if (!is_string($result)) {
+            // E.g. deleted since the check above.
+            throw new FileOperationErrorException(
+                sprintf('Could not read the contents of the file with ID "%s".', $fileIdentifier),
+                1797680000
+            );
         }
 
         return $result;
@@ -955,7 +994,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws FileOperationErrorException
      * @throws NoSuchCacheException
      */
-    public function setFileContents($fileIdentifier, $contents): int
+    public function setFileContents(string $fileIdentifier, string $contents): int
     {
         if (!$this->fileExists($fileIdentifier)) {
             throw new FileOperationErrorException(
@@ -990,9 +1029,9 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @return bool
      * @throws NoSuchCacheException
      */
-    public function fileExistsInFolder($fileName, $folderIdentifier): bool
+    public function fileExistsInFolder(string $fileName, string $folderIdentifier): bool
     {
-        $fileIdentifier = $folderIdentifier . $this->sanitizeFileName($fileName, 'UTF-8');
+        $fileIdentifier = $folderIdentifier . $this->sanitizeFileName($fileName);
         return $this->doesItemWithIdentifierExist($fileIdentifier);
     }
 
@@ -1002,9 +1041,9 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @return bool
      * @throws NoSuchCacheException
      */
-    public function folderExistsInFolder($folderName, $folderIdentifier): bool
+    public function folderExistsInFolder(string $folderName, string $folderIdentifier): bool
     {
-        $queriedFolderIdentifier = $folderIdentifier . $this->sanitizeFileName($folderName, 'UTF-8') . '/';
+        $queriedFolderIdentifier = $folderIdentifier . $this->sanitizeFileName($folderName) . '/';
         return $this->doesItemWithIdentifierExist($queriedFolderIdentifier);
     }
 
@@ -1014,7 +1053,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws FileOperationErrorException
      * @throws NoSuchCacheException
      */
-    public function getFileForLocalProcessing($fileIdentifier, $writable = true): string
+    public function getFileForLocalProcessing(string $fileIdentifier, bool $writable = true): string
     {
         $fileContents = $this->getFileContents($fileIdentifier);
         $temporaryFileName = $this->getTemporaryFileName($fileIdentifier);
@@ -1044,7 +1083,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return $temporaryFileName;
     }
 
-    public function getPermissions($identifier): array
+    public function getPermissions(string $identifier): array
     {
         return [
             'r' => true,
@@ -1058,12 +1097,12 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws FileOperationErrorException
      * @throws NoSuchCacheException
      */
-    public function dumpFileContents($identifier)
+    public function dumpFileContents(string $identifier): void
     {
         echo $this->getFileContents($identifier);
     }
 
-    public function isWithin($folderIdentifier, $identifier): bool
+    public function isWithin(string $folderIdentifier, string $identifier): bool
     {
         $folderIdentifier = $this->canonicalizeAndCheckFolderIdentifier($folderIdentifier);
 
@@ -1078,7 +1117,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function getFileInfoByIdentifier($fileIdentifier, array $propertiesToExtract = []): array
+    public function getFileInfoByIdentifier(string $fileIdentifier, array $propertiesToExtract = []): array
     {
         $fileInfo = $this->extractFileInformation($fileIdentifier, $propertiesToExtract);
         $this->logger->debug(
@@ -1092,7 +1131,7 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return $fileInfo;
     }
 
-    public function getFolderInfoByIdentifier($folderIdentifier): array
+    public function getFolderInfoByIdentifier(string $folderIdentifier): array
     {
         $folderInfo = [
             'identifier' => $folderIdentifier,
@@ -1105,9 +1144,9 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         return $folderInfo;
     }
 
-    public function getFileInFolder($fileName, $folderIdentifier): string
+    public function getFileInFolder(string $fileName, string $folderIdentifier): string
     {
-        return $folderIdentifier . $this->sanitizeFileName($fileName, 'UTF-8');
+        return $folderIdentifier . $this->sanitizeFileName($fileName);
     }
 
     /**
@@ -1118,13 +1157,13 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws NoSuchCacheException
      */
     public function getFilesInFolder(
-        $folderIdentifier,
-        $start = 0,
-        $numberOfItems = 0,
-        $recursive = false,
+        string $folderIdentifier,
+        int $start = 0,
+        int $numberOfItems = 0,
+        bool $recursive = false,
         array $filenameFilterCallbacks = [],
-        $sort = '',
-        $sortRev = false
+        string $sort = '',
+        bool $sortRev = false
     ): array {
         return $this->getFolderEntries(
             $folderIdentifier,
@@ -1138,9 +1177,9 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
         );
     }
 
-    public function getFolderInFolder($folderName, $folderIdentifier): string
+    public function getFolderInFolder(string $folderName, string $folderIdentifier): string
     {
-        return $folderIdentifier . $this->sanitizeFileName($folderName, 'UTF-8');
+        return $folderIdentifier . $this->sanitizeFileName($folderName);
     }
 
     /**
@@ -1151,13 +1190,13 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws NoSuchCacheException
      */
     public function getFoldersInFolder(
-        $folderIdentifier,
-        $start = 0,
-        $numberOfItems = 0,
-        $recursive = false,
+        string $folderIdentifier,
+        int $start = 0,
+        int $numberOfItems = 0,
+        bool $recursive = false,
         array $folderNameFilterCallbacks = [],
-        $sort = '',
-        $sortRev = false
+        string $sort = '',
+        bool $sortRev = false
     ): array {
         return $this->getFolderEntries(
             $folderIdentifier,
@@ -1178,11 +1217,8 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function countFilesInFolder(
-        $folderIdentifier,
-        $recursive = false,
-        array $filenameFilterCallbacks = []
-    ): int {
+    public function countFilesInFolder(string $folderIdentifier, bool $recursive = false, array $filenameFilterCallbacks = []): int
+    {
         return count(
             $this->getFilesInFolder(
                 $folderIdentifier,
@@ -1201,11 +1237,8 @@ class DatabaseDriver extends AbstractHierarchicalFilesystemDriver
      * @throws Exception
      * @throws NoSuchCacheException
      */
-    public function countFoldersInFolder(
-        $folderIdentifier,
-        $recursive = false,
-        array $folderNameFilterCallbacks = []
-    ): int {
+    public function countFoldersInFolder(string $folderIdentifier, bool $recursive = false, array $folderNameFilterCallbacks = []): int
+    {
         return count(
             $this->getFoldersInFolder(
                 $folderIdentifier,

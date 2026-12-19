@@ -6,6 +6,8 @@ namespace Jbaron\FalDatabase\Tests\Functional\Driver;
 
 use Jbaron\FalDatabase\Driver\DatabaseDriver;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 use TYPO3\CMS\Core\Cache\Backend\TransientMemoryBackend;
 
 /**
@@ -43,7 +45,7 @@ class ExistenceCacheTransactionTest extends AbstractFunctionalTestCase
     /**
      * @return array<string, array{0: callable(DatabaseDriver, self): void, 1: string[]}>
      */
-    public function operationsDataProvider(): array
+    public static function operationsDataProvider(): array
     {
         return [
             'createFolder' => [
@@ -137,12 +139,11 @@ class ExistenceCacheTransactionTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @test
-     * @dataProvider operationsDataProvider
-     *
      * @param callable(DatabaseDriver, self): void $operation
      * @param string[] $identifiersToCheck
      */
+    #[Test]
+    #[DataProvider('operationsDataProvider')]
     public function rolledBackOperationLeavesNoStaleCacheEntries(callable $operation, array $identifiersToCheck): void
     {
         $this->insertEntries(self::FIXTURE);
@@ -155,9 +156,7 @@ class ExistenceCacheTransactionTest extends AbstractFunctionalTestCase
         $this->assertCacheMatchesDatabase($identifiersToCheck);
     }
 
-    /**
-     * @test
-     */
+    #[Test]
     public function rolledBackRootFolderCreationLeavesNoStaleCacheEntry(): void
     {
         $driver = $this->createDriver();
@@ -175,9 +174,8 @@ class ExistenceCacheTransactionTest extends AbstractFunctionalTestCase
     /**
      * Outside a caller's transaction, changes are cached as usual, so the tests above
      * aren't passing just because nothing is cached at all.
-     *
-     * @test
      */
+    #[Test]
     public function operationOutsideTransactionIsCached(): void
     {
         $this->insertEntries(self::FIXTURE);

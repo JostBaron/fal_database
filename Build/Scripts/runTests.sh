@@ -13,8 +13,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 SUITE="functional"
 DBMS="postgres"
-PHP_VERSION="8.1"
-CORE_VERSION="11"
+PHP_VERSION="8.2"
+CORE_VERSION="13"
 
 usage() {
     cat <<EOF
@@ -28,13 +28,13 @@ Usage: $(basename "$0") [-s <suite>] [-t <core-version>] [-d <dbms>] [-p <php-ve
                                      given by -t. The functional tests run against
                                      whichever version was installed last.
                lint                  Syntax-check all PHP files.
-  -t <version> TYPO3 major version for composerUpdate: 11 (default) or 12.
+  -t <version> TYPO3 major version for composerUpdate: 13 (default) or 14.
   -d <dbms>    postgres (default, as in production) or mariadb. Functional tests only.
-  -p <version> PHP version of the test image, e.g. 8.1 (default), 8.2, 8.3.
+  -p <version> PHP version of the test image, e.g. 8.2 (default), 8.3, 8.4.
   -h           Show this help.
 
 Examples:
-  $(basename "$0") -s composerUpdate -t 12
+  $(basename "$0") -s composerUpdate -t 14
   $(basename "$0")
   $(basename "$0") -d mariadb -- --filter DatabaseDriverTest
 EOF
@@ -158,7 +158,7 @@ start_database() {
 case "${SUITE}" in
     functional)
         if [ ! -x "${ROOT_DIR}/vendor/bin/phpunit" ]; then
-            echo "vendor/bin/phpunit is missing. Run: $0 -s composerUpdate -t 11 (or -t 12)" >&2
+            echo "vendor/bin/phpunit is missing. Run: $0 -s composerUpdate -t 13 (or -t 14)" >&2
             exit 1
         fi
         echo "TYPO3 core: $(grep -A1 "'typo3/cms-core' =>" "${ROOT_DIR}/vendor/composer/installed.php" \
@@ -176,18 +176,19 @@ case "${SUITE}" in
         ;;
     composerUpdate)
         case "${CORE_VERSION}" in
-            11) CORE_CONSTRAINT="^11.5" ;;
-            12) CORE_CONSTRAINT="^12.4" ;;
+            13) CORE_CONSTRAINT="^13.4" ;;
+            14) CORE_CONSTRAINT="^14.3" ;;
             *)
                 echo "Unknown TYPO3 version \"${CORE_VERSION}\"." >&2
                 usage >&2
                 exit 2
                 ;;
         esac
+        # From scratch: a TYPO3 version brings its own version of TYPO3's Composer plugins,
+        # and Composer fails when it replaces one that it is running.
+        rm -rf "${ROOT_DIR}/vendor" "${ROOT_DIR}/composer.lock"
         # --with constrains the core for this update only, composer.json stays unchanged.
-        # Every TYPO3 11.5 and 12.4 release has security advisories, which composer 2.9+
-        # refuses to install by default. --no-blocking allows them for this dev install only.
-        run_php "${PHP_IMAGE}" composer update --with-all-dependencies --no-blocking \
+        run_php "${PHP_IMAGE}" composer update \
             --with "typo3/cms-core:${CORE_CONSTRAINT}" "$@"
         ;;
     lint)

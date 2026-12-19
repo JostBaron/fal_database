@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Jbaron\FalDatabase\Upgrades;
 
-use Doctrine\DBAL\Schema\Comparator;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Schema\Name\UnqualifiedName;
+use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
 use Doctrine\DBAL\Schema\Table;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
@@ -18,25 +21,21 @@ use TYPO3\CMS\Install\Updates\UpgradeWizardInterface;
  * MySQL/MariaDB.
  *
  * The database analyzer can't do this alone: on PostgreSQL it adds the new primary key
- * without dropping the old one, which fails, and it doesn't change table collations.
+ * without dropping the old one, which fails.
  * So this wizard has no "database up to date" prerequisite and works on the old table.
  *
- * Registered by the attribute on TYPO3 12, and in ext_localconf.php on TYPO3 11, which
- * ignores the attribute. getIdentifier() is only needed by TYPO3 11.
+ * The attribute and the interface are in EXT:install on TYPO3 13. TYPO3 14 moved them to
+ * EXT:core and only keeps the old names, deprecated, until TYPO3 15.
  */
 #[UpgradeWizard('falDatabaseEntryTable')]
 class EntryTableUpgradeWizard implements UpgradeWizardInterface
 {
     private const TABLENAME = 'tx_jbaron_faldatabase_entry';
-    private const PRIMARY_KEY = ['storage', 'entry_id'];
+    private const IDENTIFIER_COLUMN = 'entry_id';
+    private const PRIMARY_KEY = ['storage', self::IDENTIFIER_COLUMN];
     private const OBSOLETE_INDEX = 'uniqueEntriesInFolder';
     private const MYSQL_CHARSET = 'utf8mb4';
     private const MYSQL_COLLATION = 'utf8mb4_bin';
-
-    public function getIdentifier(): string
-    {
-        return 'falDatabaseEntryTable';
-    }
 
     public function getTitle(): string
     {
@@ -69,9 +68,9 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
             return true;
         }
 
-        if ($this->needsPrimaryKeyChange($table) && $table->hasPrimaryKey() && $this->isPostgreSql()) {
-            // DBAL 2 drops primary keys with 'DROP INDEX "primary"' on PostgreSQL, where the
-            // primary key is a constraint with its own name.
+        if ($this->needsPrimaryKeyChange($table) && null !== $table->getPrimaryKeyConstraint() && $this->isPostgreSql()) {
+            // DBAL expects the constraint to be named "<table>_pkey", which it needn't be,
+            // e.g. if the table was renamed.
             $this->dropPostgreSqlPrimaryKey();
             $table = $this->getTable();
         }
@@ -81,15 +80,17 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
             $newTable->dropIndex(self::OBSOLETE_INDEX);
         }
         if ($this->needsPrimaryKeyChange($table)) {
-            if ($newTable->hasPrimaryKey()) {
+            if (null !== $newTable->getPrimaryKeyConstraint()) {
                 $newTable->dropPrimaryKey();
             }
-            $newTable->setPrimaryKey(self::PRIMARY_KEY);
+            $newTable->addPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setUnquotedColumnNames(...self::PRIMARY_KEY)->create()
+            );
         }
 
         $connection = $this->getConnection();
-        $tableDiff = (new Comparator())->diffTable($table, $newTable);
-        if (false !== $tableDiff) {
+        $tableDiff = $connection->createSchemaManager()->createComparator()->compareTables($table, $newTable);
+        if (!$tableDiff->isEmpty()) {
             foreach ($connection->getDatabasePlatform()->getAlterTableSQL($tableDiff) as $statement) {
                 $connection->executeStatement($statement);
             }
@@ -117,8 +118,10 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
 
     private function needsPrimaryKeyChange(Table $table): bool
     {
-        $primaryKey = $table->getPrimaryKey();
-        $columns = null === $primaryKey ? [] : array_map('strtolower', $primaryKey->getColumns());
+        $columns = array_map(
+            static fn (UnqualifiedName $column): string => strtolower($column->getIdentifier()->getValue()),
+            $table->getPrimaryKeyConstraint()?->getColumnNames() ?? []
+        );
         return self::PRIMARY_KEY !== $columns;
     }
 
@@ -129,8 +132,9 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
         }
 
         $collation = $this->getConnection()->executeQuery(
-            'SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-            [self::TABLENAME]
+            'SELECT COLLATION_NAME FROM information_schema.COLUMNS'
+            . ' WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            [self::TABLENAME, self::IDENTIFIER_COLUMN]
         )->fetchOne();
 
         return false !== $collation && self::MYSQL_COLLATION !== $collation;
@@ -138,11 +142,11 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
 
     private function getTable(): ?Table
     {
-        $schemaManager = $this->getConnection()->getSchemaManager();
+        $schemaManager = $this->getConnection()->createSchemaManager();
         if (!$schemaManager->tablesExist([self::TABLENAME])) {
             return null;
         }
-        return $schemaManager->listTableDetails(self::TABLENAME);
+        return $schemaManager->introspectTableByUnquotedName(self::TABLENAME);
     }
 
     private function dropPostgreSqlPrimaryKey(): void
@@ -165,12 +169,12 @@ class EntryTableUpgradeWizard implements UpgradeWizardInterface
 
     private function isPostgreSql(): bool
     {
-        return 'postgresql' === $this->getConnection()->getDatabasePlatform()->getName();
+        return $this->getConnection()->getDatabasePlatform() instanceof PostgreSQLPlatform;
     }
 
     private function isMySql(): bool
     {
-        return 'mysql' === $this->getConnection()->getDatabasePlatform()->getName();
+        return $this->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 
     private function getConnection(): Connection

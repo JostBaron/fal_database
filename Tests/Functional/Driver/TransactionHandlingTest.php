@@ -6,6 +6,8 @@ namespace Jbaron\FalDatabase\Tests\Functional\Driver;
 
 use Jbaron\FalDatabase\Driver\DatabaseDriver;
 use Jbaron\FalDatabase\Tests\Functional\AbstractFunctionalTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 
 /**
  * Driver operations that fail on invalid input (missing folder, name taken, ...)
@@ -25,7 +27,7 @@ class TransactionHandlingTest extends AbstractFunctionalTestCase
     /**
      * @return array<string, array{0: callable(DatabaseDriver, self): mixed}>
      */
-    public function failingOperationsDataProvider(): array
+    public static function failingOperationsDataProvider(): array
     {
         return [
             'createFolder in missing parent' => [
@@ -102,11 +104,10 @@ class TransactionHandlingTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @test
-     * @dataProvider failingOperationsDataProvider
-     *
      * @param callable(DatabaseDriver, self): mixed $operation
      */
+    #[Test]
+    #[DataProvider('failingOperationsDataProvider')]
     public function failingOperationLeavesNoTransactionOpen(callable $operation): void
     {
         $this->insertEntries(self::FIXTURE);
@@ -118,11 +119,10 @@ class TransactionHandlingTest extends AbstractFunctionalTestCase
     }
 
     /**
-     * @test
-     * @dataProvider failingOperationsDataProvider
-     *
      * @param callable(DatabaseDriver, self): mixed $operation
      */
+    #[Test]
+    #[DataProvider('failingOperationsDataProvider')]
     public function failingOperationDoesNotSpoilTransactionOfCaller(callable $operation): void
     {
         $this->insertEntries(self::FIXTURE);
