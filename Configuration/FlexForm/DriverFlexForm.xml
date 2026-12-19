@@ -2,8 +2,7 @@
 <T3DataStructure>
     <ROOT>
         <type>array</type>
-        <el>
-            <!-- Nothing here for now. -->
-        </el>
+        <!-- No fields for now. Without type="array", TYPO3 reads the empty element as a string and fails to loop over it. -->
+        <el type="array"></el>
     </ROOT>
 </T3DataStructure>

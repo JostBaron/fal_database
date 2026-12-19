@@ -220,6 +220,36 @@ abstract class AbstractFunctionalTestCase extends FunctionalTestCase
     }
 
     /**
+     * Turns PHP warnings into exceptions while the callback runs, as TYPO3 does in
+     * installations with SYS/exceptionalErrors. PHPUnit doesn't report warnings raised in
+     * core code, even if the extension's configuration causes them. TYPO3 takes warnings out
+     * of error_reporting in the tests, so this puts them back for the callback.
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    protected static function withWarningsAsExceptions(callable $callback): mixed
+    {
+        set_error_handler(
+            static function (int $number, string $message, string $file = '', int $line = 0): bool {
+                if ((error_reporting() & $number) === 0) {
+                    return false;
+                }
+                throw new \ErrorException($message, 0, $number, $file, $line);
+            },
+            \E_WARNING | \E_USER_WARNING
+        );
+        $previousErrorReporting = error_reporting(\E_ALL);
+        try {
+            return $callback();
+        } finally {
+            error_reporting($previousErrorReporting);
+            restore_error_handler();
+        }
+    }
+
+    /**
      * Records deprecations raised while this extension's code is on the call
      * stack, wherever they are raised. PHPUnit alone isn't enough: where TYPO3 lowers
      * error_reporting below E_USER_DEPRECATED, it takes them as suppressed.
